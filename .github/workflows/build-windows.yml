@@ -19,7 +19,7 @@ env:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 60
 
     steps:
@@ -46,35 +46,22 @@ jobs:
           arch: 'win64_msvc2022_64'
           cache: true
 
-      - name: 激活 MSVC 环境
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: 确认编译器
-        shell: pwsh
-        run: |
-          where.exe cl
-          where.exe ninja
-          cl 2>&1 | Select-Object -First 2
-
       - name: 配置 CMake
         shell: pwsh
         run: |
-          cmake -S . -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE `
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
       - name: 编译
         shell: pwsh
-        run: cmake --build build --parallel
+        run: cmake --build build --config Release --parallel
 
       - name: 收集依赖（windeployqt）
         shell: pwsh
         run: |
-          $exe = "build\GhReleaseBoostWin.exe"
+          $exe = "build\Release\GhReleaseBoostWin.exe"
           if (-not (Test-Path $exe)) {
-            Write-Host "未找到 build\GhReleaseBoostWin.exe，列出 build 目录："
+            Write-Host "未找到 build\Release\GhReleaseBoostWin.exe，列出 build 目录："
             Get-ChildItem -Recurse build -Filter "*.exe" | Select-Object FullName
             throw "找不到可执行文件"
           }
