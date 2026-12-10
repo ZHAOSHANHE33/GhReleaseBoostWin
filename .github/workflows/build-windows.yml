@@ -1,0 +1,126 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 1.0.0）'
+        required: true
+        default: '1.0.0'
+  push:
+    tags:
+      - 'win-v*'
+
+permissions:
+  contents: write
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: vars
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V="${{ github.event.inputs.version }}"
+          else
+            V="${GITHUB_REF#refs/tags/win-v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Version: $V"
+
+      - name: 安装 Qt（MSVC 2022 64-bit）
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: 配置 CMake
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+
+      - name: 编译
+        shell: pwsh
+        run: cmake --build build --config $env:BUILD_TYPE --parallel
+
+      - name: 收集依赖（windeployqt）
+        shell: pwsh
+        run: |
+          $exe = "build\$env:BUILD_TYPE\GhReleaseBoostWin.exe"
+          if (-not (Test-Path $exe)) { throw "找不到可执行文件: $exe" }
+          $dist = "dist\GhReleaseBoost"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item $exe "$dist\GhReleaseBoost.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$dist\GhReleaseBoost.exe"
+          # 显式附带 MSVC 运行时 DLL，保证纯净系统解压即用
+          $crt = @("msvcp140.dll","msvcp140_1.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dll","concrt140.dll")
+          $vcDir = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC"
+          $found = Get-ChildItem -Path $vcDir -Recurse -Filter "msvcp140.dll" -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+          if ($found) {
+            $src = $found.DirectoryName
+            foreach ($dll in $crt) {
+              $p = Join-Path $src $dll
+              if (Test-Path $p) { Copy-Item $p $dist -Force }
+            }
+            Write-Host "已复制 MSVC 运行时: $src"
+          } else {
+            Write-Host "警告：未找到 MSVC 运行时目录，跳过"
+          }
+          Remove-Item "$dist\*.pdb" -ErrorAction SilentlyContinue
+          Write-Host "=== 产物文件 ==="
+          Get-ChildItem -Recurse $dist | Select-Object Name, Length | Format-Table -AutoSize
+          Write-Host "=== 产物大小 ==="
+          Get-ChildItem -Recurse $dist | Measure-Object -Property Length -Sum |
+            ForEach-Object { "总大小: {0:N2} MB" -f ($_.Sum / 1MB) }
+
+      - name: 打包 zip（绿色版）
+        shell: pwsh
+        run: |
+          $v = "${{ steps.vars.outputs.version }}"
+          $zip = "GhReleaseBoost-$v-win64.zip"
+          Compress-Archive -Path "dist\GhReleaseBoost\*" -DestinationPath $zip -CompressionLevel Optimal
+          Write-Host "=== zip 大小 ==="
+          "{0:N2} MB" -f ((Get-Item $zip).Length / 1MB)
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() | Out-File "$zip.sha256" -NoNewline
+          Get-Content "$zip.sha256"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: GhReleaseBoost-win64
+          path: |
+            GhReleaseBoost-*-win64.zip
+            GhReleaseBoost-*-win64.zip.sha256
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-v${{ steps.vars.outputs.version }}
+          name: GhReleaseBoost Windows v${{ steps.vars.outputs.version }}
+          draft: false
+          prerelease: false
+          files: |
+            GhReleaseBoost-${{ steps.vars.outputs.version }}-win64.zip
+            GhReleaseBoost-${{ steps.vars.outputs.version }}-win64.zip.sha256
+          body: |
+            GhReleaseBoost Windows 绿色版 v${{ steps.vars.outputs.version }}
+
+            - 解压即用，免安装（解压后运行 `GhReleaseBoost.exe`）
+            - 多源并发测速下载，自动挑最快镜像，断点续传，SHA-256 校验
+            - Release 安装包按设备架构智能高亮
+            - 跟随系统深浅色主题

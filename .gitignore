@@ -1,0 +1,21 @@
+# 构建产物
+build/
+dist/
+*.zip
+*.zip.sha256
+
+# IDE / CMake
+.vs/
+.vscode/
+CMakeLists.txt.user
+CMakeCache.txt
+CMakeFiles/
+
+# Windows
+*.exe
+*.pdb
+*.ilk
+*.obj
+
+# 只保留资源 ico
+!resources/app.ico
