@@ -45,7 +45,7 @@ bool isNewer(const QString& a, const QString& b)
 
 RepoInput parseRepoInput(const QString& input)
 {
-    const QString s = input.trim();
+    const QString s = input.trimmed();
     if (s.isEmpty())
         return {};
 
