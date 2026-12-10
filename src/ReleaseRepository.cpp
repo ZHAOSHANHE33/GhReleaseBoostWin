@@ -107,7 +107,10 @@ QList<Release> parseReleasesAtom(const QByteArray& data)
             const QString href = lm.next().captured(1);
             if (href.contains(QStringLiteral("/releases/tag/"))) {
                 r.page = QUrl(href);
-                r.tag = href.substringAfter(QStringLiteral("/releases/tag/"));
+                const QString marker = QStringLiteral("/releases/tag/");
+                const int idx = href.indexOf(marker);
+                if (idx >= 0)
+                    r.tag = href.mid(idx + marker.size());
             }
         }
         const auto um = updatedRe.match(body);
@@ -130,7 +133,7 @@ QList<Asset> parseExpandedAssets(const QByteArray& html)
         const auto m = it.next();
         const QString path = m.captured(1);
         Asset a;
-        a.name = path.substringAfterLast(u'/');
+        a.name = path.section(u'/', -1);
         a.url = QUrl(QStringLiteral("https://github.com") + path);
         if (a.name.isEmpty())
             continue;
